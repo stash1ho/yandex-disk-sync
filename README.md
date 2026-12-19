@@ -1,5 +1,9 @@
 # Yandex Disk Sync for Obsidian
 
+[![CI](https://github.com/stash1ho/yandex-disk-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/stash1ho/yandex-disk-sync/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/stash1ho/yandex-disk-sync)](https://github.com/stash1ho/yandex-disk-sync/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Двусторонняя синхронизация Obsidian-хранилища через REST API Яндекс.Диска. Плагин работает на Windows, Linux, macOS, Android и iOS без Node.js API.
 
 ## Возможности
@@ -63,6 +67,18 @@
 
 Перед первым использованием рекомендуется сделать резервную копию хранилища.
 
+## Архитектура синхронизации
+
+- **Без Node.js API:** плагин общается напрямую с REST API Яндекс.Диска через встроенный HTTP-клиент Obsidian (`requestUrl`), поэтому одинаково работает на десктопе и мобильных ОС (Android / iOS).
+- **Инкрементальное сравнение и кеш:** перед загрузкой/выгрузкой используется локальный кеш (`size` + `mtime` + `SHA-256`), чтобы не пересчитывать и не пересылать неизменившиеся файлы.
+- **Ограниченная параллельность:** очередь обработки ограничивает число одновременных запросов (по умолчанию `4`), балансируя скорость и нагрузку на сеть/телефон.
+- **Защита от гонок и потерь данных:**
+  - межустройственная блокировка с владельцем и `heartbeat`-продлением (исключает параллельную перезапись двумя устройствами);
+  - проверка модификации файла во время передачи;
+  - сохранение облачной версии как `*.remote-conflict-*.md` при одновременном редактировании;
+  - удаление пользовательских файлов через корзину Яндекс.Диска (служебные блокировки удаляются напрямую).
+- **Сетевая устойчивость:** автоматические повторы с задержкой при HTTP `429`, таймаутах и ошибках сервера (`5xx`).
+
 ## Разработка
 
 ```bash
@@ -71,5 +87,7 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+Команда `npm run check` запускает полный цикл проверок (`typecheck`, `9` unit-тестов и сборку через `esbuild`) и автоматически выполняется в CI (`.github/workflows/ci.yml`) на каждый push в `main` и pull request.
 
 Готовые файлы: `main.js`, `manifest.json`, `styles.css`.

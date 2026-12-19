@@ -1,93 +1,114 @@
+<div align="center">
+
 # Yandex Disk Sync for Obsidian
+
+**Fast, conflict-safe two-way vault sync via the Yandex Disk REST API — desktop & mobile**
+
+**English** · [Русский](README.ru.md)
 
 [![CI](https://github.com/stash1ho/yandex-disk-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/stash1ho/yandex-disk-sync/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/stash1ho/yandex-disk-sync)](https://github.com/stash1ho/yandex-disk-sync/releases/latest)
+![Obsidian](https://img.shields.io/badge/Obsidian-1.6.6%2B-7C3AED?logo=obsidian&logoColor=white)
+![Platforms](https://img.shields.io/badge/platforms-Desktop%20%2B%20Mobile-0f766e)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Двусторонняя синхронизация Obsidian-хранилища через REST API Яндекс.Диска. Плагин работает на Windows, Linux, macOS, Android и iOS без Node.js API.
+[Features](#features) · [Installation](#installation) · [Setup](#setup--modes) · [Architecture](#sync-architecture) · [Conflicts](#conflicts--deletions) · [Development](#development--ci)
 
-## Возможности
+</div>
 
-- двусторонняя синхронизация заметок и вложений;
-- отображение прогресса и текущего файла;
-- три вида прогресса с предпросмотром в настройках: графическая полоска с процентами (по умолчанию), только текст и круговой индикатор;
-- ограниченная параллельная обработка для ускорения синхронизации;
-- быстрый повторный запуск за счёт кеша размера, времени изменения и SHA-256;
-- защита от перезаписи файла, изменённого во время синхронизации;
-- конфликтные копии при одновременном изменении на разных устройствах;
-- удаление пользовательских файлов через корзину;
-- блокировка с владельцем и heartbeat для нескольких устройств;
-- повторы запросов при `429`, сетевых ошибках и ошибках сервера;
-- ручной запуск по кнопке или автоматическая синхронизация по расписанию;
-- настраиваемые исключения.
+---
 
-## Установка через BRAT
+A cross-platform Obsidian plugin that synchronizes notes and attachments two-way through the **Yandex Disk REST API**. Because it uses **zero Node.js APIs**, it works identically on **Windows, Linux, macOS, Android, and iOS**.
 
-1. Установите плагин BRAT в Obsidian.
-2. Выполните команду **BRAT: Add a beta plugin for testing**.
-3. Укажите `stash1ho/yandex-disk-sync`.
-4. Включите **Yandex Disk Sync** в списке сторонних плагинов.
+## Features
 
-Также можно скачать `main.js`, `manifest.json` и `styles.css` из последнего релиза и положить их в:
+- **Cross-Platform (No Node.js APIs)** — runs via Obsidian's built-in `requestUrl` HTTP client on desktop and mobile.
+- **Fast Incremental Sync** — local metadata cache (`size` + `mtime` + `SHA-256`) avoids re-uploading or re-hashing unchanged files.
+- **Bounded Concurrency** — configurable worker limit (default `4`; recommended `2` on older phones, `6` on desktop).
+- **Live Progress Feedback** — choose between **progress bar + percent** (default), **text only**, or **circular indicator**, with instant preview in settings.
+- **Multi-Device Safety** — owner lock with heartbeat lease prevents two devices from overwriting each other simultaneously.
+- **Non-Destructive Conflict Handling** — simultaneous edits create timestamped conflict copies instead of silent overwrites; deleted user files go to the Yandex Disk trash.
+- **Network Resilience** — automatic retries with backoff on HTTP `429`, timeouts, and `5xx` errors, plus in-flight modification guards.
+- **Flexible Scheduling & Exclusions** — manual trigger or interval-based sync (`1..1440` min) with customizable ignore patterns (`.obsidian` is always excluded).
+
+## Installation
+
+### Via BRAT (Recommended)
+
+1. Install the **BRAT** plugin in Obsidian.
+2. Run **BRAT: Add a beta plugin for testing**.
+3. Enter `stash1ho/yandex-disk-sync`.
+4. Enable **Yandex Disk Sync** under Community Plugins.
+
+### Manual Installation
+
+Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/stash1ho/yandex-disk-sync/releases/latest) and copy them into:
 
 ```text
 <vault>/.obsidian/plugins/yandex-disk-sync/
 ```
 
-## Настройка
+## Setup & Modes
 
-1. Создайте OAuth-токен Яндекс.Диска с минимально необходимым доступом.
-2. Вставьте токен в настройках плагина.
-3. Для приложения с доступом только к своей папке оставьте `app:/vault`.
-4. Нажмите **Проверить подключение**.
-5. Оставьте параллельность `4`. Для слабого телефона можно выбрать `2`, для компьютера — `6`.
+1. Create a Yandex Disk OAuth token with minimal required scope.
+2. Paste the token into the plugin settings (stored locally in `data.json`).
+3. Keep `app:/vault` when using an app-folder-scoped token.
+4. Click **Check connection**.
+5. Leave concurrency at `4` (use `2` on weaker mobile devices or `6` on desktop).
 
-Токен хранится в локальном `data.json`. Папка `.obsidian` всегда исключается из синхронизации.
+| Sync Mode | Behavior |
+| --- | --- |
+| **Manual** *(default for new installs)* | Runs only when clicking the ribbon button or invoking **Sync now**. Opening Obsidian, editing notes, or refocusing does not trigger sync. |
+| **Scheduled** | Runs after `1..1440` minutes and repeats after each completed sync. Manual runs reset the timer; overdue runs fire when returning to the app. Overlapping clicks never queue duplicate jobs. |
 
-В настройке **Режим синхронизации** доступны два варианта:
+> [!NOTE]
+> Upgrading from older versions maps legacy interval `0` to **Manual** and positive intervals to **Scheduled**. Changing modes cancels pending timers while letting any active sync finish cleanly.
 
-- **Вручную** — синхронизация только по кнопке на боковой панели или команде «Синхронизировать сейчас». Редактирование заметок, запуск Obsidian и возврат в приложение не вызывают синхронизацию.
-- **По расписанию** — первый запуск через заданное количество минут, затем такая же пауза после завершения предыдущего запуска. Интервал — целое число от 1 до 1440 минут. Ручная кнопка также доступна и отсчитывает интервал заново.
+## Sync Architecture
 
-При смене режима отложенные запуски отменяются; уже начатая синхронизация завершается. Расписание работает, пока приложение активно; если таймер был приостановлен в фоне, просроченная синхронизация запускается при возврате в Obsidian. Повторные нажатия во время синхронизации не создают очередь запусков.
-
-Для новой установки по умолчанию выбран ручной режим. При обновлении прежний интервал `0` переводится в ручной режим, положительный интервал — в режим по расписанию.
-
-В настройке **Вид прогресса** можно выбрать **Полоска и проценты**, **Только текст** или **Круговой индикатор**. Предпросмотр обновляется сразу; выбор сохраняется между запусками. По умолчанию используется графическая полоска. Во время проверки файлов, пока их количество неизвестно, показывается неопределённый прогресс без процентов.
-
-## Конфликты и удаления
-
-Если один файл изменён на двух устройствах, локальная версия остаётся под исходным именем, а облачная сохраняется рядом:
-
-```text
-Заметка.remote-conflict-a1b2c3d4-2026-09-16T12-00-00-000Z.md
+```mermaid
+flowchart LR
+  Lock["Acquire Lock + Heartbeat"] --> Scan["Scan Vault & SHA-256 Cache"]
+  Scan --> Diff["Diff & Conflict Detection"]
+  Diff --> Transfer["Bounded Parallel Transfer"]
+  Transfer --> Retry["Retry on 429 / Timeout / 5xx"]
+  Retry --> Finish["Trash Deletions & Release Lock"]
 ```
 
-Пользовательские файлы на Яндекс.Диске удаляются в корзину. Служебная папка блокировки удаляется безвозвратно, чтобы не засорять корзину.
+| File | Responsibility |
+| --- | --- |
+| `src/main.ts` | Plugin lifecycle, ribbon/commands, scheduling, and state orchestration |
+| `src/sync-engine.ts` | Two-way diffing, SHA-256 cache, lock/heartbeat, conflict & delete handling |
+| `src/yandex-client.ts` | Pure REST client over Obsidian `requestUrl` with retry/backoff |
+| `src/progress-view.ts` | Progress bar, text, and circular indicator renderers |
+| `src/settings-tab.ts` | Settings UI with live progress preview and connection check |
+| `src/sync-settings.ts` | Sync mode migration, interval validation, and scheduling helpers |
+| `src/types.ts`, `src/utils.ts` | Shared types, path normalization, hashing, and exclusion helpers |
 
-Перед первым использованием рекомендуется сделать резервную копию хранилища.
+## Conflicts & Deletions
 
-## Архитектура синхронизации
+When the same file changes on two devices, the local copy keeps its original name and the remote copy is saved alongside it:
 
-- **Без Node.js API:** плагин общается напрямую с REST API Яндекс.Диска через встроенный HTTP-клиент Obsidian (`requestUrl`), поэтому одинаково работает на десктопе и мобильных ОС (Android / iOS).
-- **Инкрементальное сравнение и кеш:** перед загрузкой/выгрузкой используется локальный кеш (`size` + `mtime` + `SHA-256`), чтобы не пересчитывать и не пересылать неизменившиеся файлы.
-- **Ограниченная параллельность:** очередь обработки ограничивает число одновременных запросов (по умолчанию `4`), балансируя скорость и нагрузку на сеть/телефон.
-- **Защита от гонок и потерь данных:**
-  - межустройственная блокировка с владельцем и `heartbeat`-продлением (исключает параллельную перезапись двумя устройствами);
-  - проверка модификации файла во время передачи;
-  - сохранение облачной версии как `*.remote-conflict-*.md` при одновременном редактировании;
-  - удаление пользовательских файлов через корзину Яндекс.Диска (служебные блокировки удаляются напрямую).
-- **Сетевая устойчивость:** автоматические повторы с задержкой при HTTP `429`, таймаутах и ошибках сервера (`5xx`).
+```text
+Note.remote-conflict-a1b2c3d4-2026-09-16T12-00-00-000Z.md
+```
 
-## Разработка
+User files deleted on Yandex Disk are moved to the trash. Internal lock folders are deleted permanently to keep the trash clean.
+
+> [!WARNING]
+> Always back up your vault before running the first synchronization.
+
+## Development & CI
 
 ```bash
 npm install
-npm run typecheck
-npm test
-npm run build
+npm run check   # runs typecheck + unit tests + production build
 ```
 
-Команда `npm run check` запускает полный цикл проверок (`typecheck`, `9` unit-тестов и сборку через `esbuild`) и автоматически выполняется в CI (`.github/workflows/ci.yml`) на каждый push в `main` и pull request.
+Individual scripts: `npm run typecheck`, `npm test` (`9` unit tests in `tests/sync-modes.test.cjs`), `npm run build`.
 
-Готовые файлы: `main.js`, `manifest.json`, `styles.css`.
+GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs `npm run check` on every push to `main` and pull request. Release artifacts (`main.js`, `manifest.json`, `styles.css`) are published via [`.github/workflows/release.yml`](.github/workflows/release.yml).
+
+## License
+
+Released under the [MIT License](LICENSE).
